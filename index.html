@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>字母點點樂 (Peek-a-Boo Letters)</title>
+    <style>
+        /* 基礎設定：防止幼兒誤觸放大或滾動頁面 */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: linear-gradient(135deg, #FFF6E5 0%, #FFDDAA 100%);
+            font-family: 'Arial Rounded MT Bold', 'Comic Sans MS', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 遊戲主要容器 */
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 超大字母樣式，佔螢幕 70% */
+        #letter {
+            font-size: 40vh;
+            font-weight: bold;
+            color: #FF6B6B;
+            cursor: pointer;
+            transition: transform 0.1s ease, color 0.3s ease;
+            text-shadow: 8px 8px 0px #FFF, 12px 12px 20px rgba(0,0,0,0.1);
+            display: inline-block;
+            animation: breathe 3s ease-in-out infinite;
+            z-index: 10;
+        }
+
+        /* 字母呼吸動畫，吸引幼兒注意 */
+        @keyframes breathe {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        /* 點擊時跳起來的動畫 */
+        .jump {
+            animation: jumpAnim 0.4s ease-out !important;
+        }
+
+        @keyframes jumpAnim {
+            0%, 100% { transform: translateY(0) scale(1); }
+            40% { transform: translateY(-50px) scale(1.1); }
+            70% { transform: translateY(10px) scale(0.95); }
+        }
+
+        /* 掉落的水果/物品樣式 */
+        .fruit {
+            position: absolute;
+            font-size: 15vh;
+            top: -20vh;
+            z-index: 5;
+            animation: fall 1.2s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+        }
+
+        @keyframes fall {
+            0% { top: -20vh; transform: rotate(0deg); }
+            70% { top: 50vh; transform: rotate(360deg); }
+            100% { top: 110vh; transform: rotate(720deg) scale(0); opacity: 0; }
+        }
+
+        /* 左右切換的巨大隱形按鈕（適合瞎按） */
+        .nav-btn {
+            position: absolute;
+            top: 0;
+            height: 100%;
+            width: 15%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 5vh;
+            color: rgba(0,0,0,0.1);
+            cursor: pointer;
+            z-index: 20;
+        }
+        #prev-btn { left: 0; }
+        #next-btn { right: 0; }
+
+        /* 單字提示泡泡 */
+        #word-hint {
+            position: absolute;
+            bottom: 8vh;
+            font-size: 6vh;
+            background-color: white;
+            padding: 15px 40px;
+            border-radius: 50px;
+            box-shadow: 0 10px 0px #FFDDAA, 0 15px 20px rgba(0,0,0,0.1);
+            color: #4A4A4A;
+            opacity: 0;
+            transform: scale(0.5);
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 10;
+        }
+        #word-hint.show {
+            opacity: 1;
+            transform: scale(1);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- 隱形導覽（點螢幕最左或最右可以切換字母） -->
+        <div id="prev-btn" class="nav-btn">◀</div>
+        <div id="next-btn" class="nav-btn">▶</div>
+
+        <!-- 核心大字母 -->
+        <div id="letter">A</div>
+
+        <!-- 提示泡泡 -->
+        <div id="word-hint">Apple</div>
+    </div>
+
+<script>
+    // 字母資料庫：字母、關聯單字、對應表情符號、顏色
+    const alphabetData = [
+        { letter: 'A', word: 'Apple', emoji: '🍎', color: '#FF6B6B' },
+        { letter: 'B', word: 'Banana', emoji: '🍌', color: '#FFD166' },
+        { letter: 'C', word: 'Cat', emoji: '🐱', color: '#06D6A0' },
+        { letter: 'D', word: 'Dog', emoji: '🐶', color: '#118AB2' },
+        { letter: 'E', word: 'Elephant', emoji: '🐘', color: '#073B4C' }
+        // 可自行延伸到 Z
+    ];
+
+    let currentIndex = 0;
+    let clickCount = 0;
+
+    const letterEl = document.getElementById('letter');
+    const wordHintEl = document.getElementById('word-hint');
+    const container = document.getElementById('game-container');
+
+    // 顏色與內容初始化
+    function updateLetter() {
+        const current = alphabetData[currentIndex];
+        letterEl.textContent = current.letter;
+        letterEl.style.color = current.color;
+        wordHintEl.classList.remove('show');
+        clickCount = 0;
+    }
+
+    // 發音功能 (使用瀏覽器內建的 Web Speech API)
+    function speak(text) {
+        if ('speechSynthesis' in window) {
+            // 先停止之前的發音，避免疊音
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'en-US';
+            utterance.rate = 0.8; // 放慢語速，適合兩歲半幼兒
+            window.speechSynthesis.speak(utterance);
+        }
+    }
+
+    // 核心互動：點擊大字母
+    letterEl.addEventListener('click', (e) => {
+        const current = alphabetData[currentIndex];
+        clickCount++;
+
+        // 1. 跳躍動畫與顏色隨機微調
+        letterEl.classList.remove('jump');
+        void letterEl.offsetWidth; // 觸發重繪
+        letterEl.classList.add('jump');
+
+        // 2. 根據點擊次數給予不同反饋 (因果關係)
+        if (clickCount === 1) {
+            // 第一次點：讀字母音
+            speak(current.letter);
+        } else if (clickCount === 2) {
+            // 第二次點：讀自然拼讀
+            speak(`${current.letter}, ${current.letter}, ${current.word}`);
+            
+            // 顯示提示泡泡
+            wordHintEl.textContent = `${current.letter} is for ${current.word}`;
+            wordHintEl.classList.add('show');
+
+            // 掉落對應的 Emoji 水果/動物
+            spawnFruit(current.emoji);
+            clickCount = 0; // 重置計數
+        }
+    });
+
+    // 掉落物品特效
+    function spawnFruit(emoji) {
+        const fruit = document.createElement('div');
+        fruit.className = 'fruit';
+        fruit.textContent = emoji;
+        // 隨機掉落的水平位置
+        fruit.style.left = (Math.random() * 40 + 30) + '%'; 
+        container.appendChild(fruit);
+
+        // 動畫結束後自動刪除，避免耗記憶體
+        fruit.addEventListener('animationend', () => {
+            fruit.remove();
+        });
+    }
+
+    // 左右隱形切換按鈕事件
+    document.getElementById('next-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        currentIndex = (currentIndex + 1) % alphabetData.length;
+        updateLetter();
+        speak(alphabetData[currentIndex].letter);
+    });
+
+    document.getElementById('prev-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        currentIndex = (currentIndex - 1 + alphabetData.length) % alphabetData.length;
+        updateLetter();
+        speak(alphabetData[currentIndex].letter);
+    });
+
+    // 初始化第一次畫面
+    updateLetter();
+</script>
+</body>
+</html>
